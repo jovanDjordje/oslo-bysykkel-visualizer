@@ -1,0 +1,1264 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Oslo Bysykkel Flow Visualizer</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #070915;
+      --panel: rgba(11, 15, 32, 0.72);
+      --panel-strong: rgba(12, 17, 36, 0.92);
+      --line: rgba(255, 255, 255, 0.14);
+      --text: #f6f7ff;
+      --muted: #a8b1cc;
+      --cyan: #00e5ff;
+      --pink: #ff3df2;
+      --orange: #ffb000;
+      --green: #42ff91;
+      --blue: #7788ff;
+      --danger: #ff4c6a;
+      --shadow: 0 24px 90px rgba(0, 0, 0, 0.42);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 26% 18%, rgba(0, 229, 255, 0.18), transparent 28%),
+        radial-gradient(circle at 78% 72%, rgba(255, 61, 242, 0.12), transparent 32%),
+        linear-gradient(145deg, #050713 0%, #0b1026 44%, #050711 100%);
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    button,
+    input {
+      font: inherit;
+    }
+
+    .app {
+      position: relative;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 330px;
+      width: 100vw;
+      height: 100vh;
+      isolation: isolate;
+    }
+
+    .map-stage {
+      position: relative;
+      min-width: 0;
+      height: 100%;
+      overflow: hidden;
+      background: #070915;
+    }
+
+    .map-stage::before {
+      content: "";
+      position: absolute;
+      inset: -8%;
+      background:
+        radial-gradient(ellipse at 48% 54%, rgba(0, 229, 255, 0.08), transparent 38%),
+        radial-gradient(ellipse at 43% 62%, rgba(36, 255, 161, 0.07), transparent 30%);
+      filter: blur(2px);
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    #map {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      background: #070915;
+    }
+
+    .leaflet-container {
+      background: #070915;
+      font: inherit;
+    }
+
+    .leaflet-control-zoom a {
+      border: 1px solid rgba(255, 255, 255, 0.16) !important;
+      background: rgba(9, 12, 27, 0.86) !important;
+      color: #f6f7ff !important;
+      backdrop-filter: blur(12px);
+    }
+
+    .leaflet-control-attribution {
+      border-radius: 6px 0 0 0;
+      background: rgba(5, 7, 17, 0.72) !important;
+      color: rgba(246, 247, 255, 0.72) !important;
+      backdrop-filter: blur(12px);
+    }
+
+    .leaflet-control-attribution a {
+      color: var(--cyan) !important;
+    }
+
+    canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 3;
+      pointer-events: none;
+    }
+
+    .title {
+      position: absolute;
+      top: 28px;
+      left: 72px;
+      max-width: 350px;
+      z-index: 4;
+      pointer-events: none;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--cyan);
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      text-shadow: 0 0 18px rgba(0, 229, 255, 0.55);
+    }
+
+    .eyebrow::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 22px var(--green);
+    }
+
+    h1 {
+      margin: 8px 0 5px;
+      font-size: clamp(26px, 3.2vw, 42px);
+      line-height: 0.96;
+      letter-spacing: 0;
+      text-transform: uppercase;
+      text-shadow:
+        0 0 24px rgba(0, 229, 255, 0.18),
+        0 0 55px rgba(255, 61, 242, 0.18);
+    }
+
+    .subtitle {
+      max-width: 520px;
+      color: #d5daf0;
+      font-size: 11px;
+      line-height: 1.35;
+    }
+
+    .hud-strip {
+      position: absolute;
+      left: 32px;
+      right: 32px;
+      bottom: 18px;
+      z-index: 5;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(120px, 1fr));
+      gap: 12px;
+      pointer-events: none;
+    }
+
+    .traffic-panel {
+      position: absolute;
+      left: 32px;
+      right: 32px;
+      bottom: 122px;
+      z-index: 5;
+      padding: 12px 14px 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 8px;
+      background: linear-gradient(180deg, rgba(9, 12, 27, 0.74), rgba(5, 7, 17, 0.62));
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(16px);
+      pointer-events: none;
+    }
+
+    .traffic-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 8px;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .traffic-head strong {
+      color: var(--text);
+      font-size: 12px;
+      letter-spacing: 0.08em;
+    }
+
+    .traffic-bars {
+      display: grid;
+      grid-template-columns: repeat(24, minmax(4px, 1fr));
+      align-items: end;
+      gap: 4px;
+      height: 54px;
+    }
+
+    .traffic-bar {
+      position: relative;
+      min-height: 3px;
+      border-radius: 4px 4px 2px 2px;
+      background: linear-gradient(180deg, var(--pink), var(--cyan));
+      box-shadow: 0 0 14px rgba(0, 229, 255, 0.2);
+      opacity: 0.64;
+    }
+
+    .traffic-bar.active {
+      background: linear-gradient(180deg, #ffffff, var(--cyan));
+      box-shadow: 0 0 22px rgba(0, 229, 255, 0.75), 0 0 34px rgba(255, 61, 242, 0.28);
+      opacity: 1;
+    }
+
+    .traffic-bar span {
+      position: absolute;
+      left: 50%;
+      bottom: -16px;
+      transform: translateX(-50%);
+      color: var(--muted);
+      font-size: 9px;
+      font-weight: 800;
+    }
+
+    .stat {
+      min-height: 92px;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: linear-gradient(180deg, rgba(16, 24, 51, 0.68), rgba(9, 12, 27, 0.78));
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px);
+    }
+
+    .stat b {
+      display: block;
+      margin-bottom: 6px;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .stat span {
+      display: block;
+      font-size: 22px;
+      font-weight: 900;
+      letter-spacing: 0;
+    }
+
+    .stat em {
+      display: block;
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 11px;
+      font-style: normal;
+    }
+
+    .side {
+      position: relative;
+      z-index: 8;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      height: 100%;
+      padding: 14px;
+      border-left: 1px solid rgba(255, 255, 255, 0.12);
+      background:
+        linear-gradient(180deg, rgba(11, 14, 31, 0.96), rgba(6, 8, 18, 0.97)),
+        radial-gradient(circle at 0 0, rgba(0, 229, 255, 0.17), transparent 36%);
+      box-shadow: -30px 0 80px rgba(0, 0, 0, 0.28);
+      overflow-y: auto;
+    }
+
+    .panel {
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px);
+    }
+
+    .panel h2 {
+      margin: 0 0 12px;
+      color: #f9fbff;
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .segmented {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .segmented button,
+    .play,
+    .toggle {
+      height: 34px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 7px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--muted);
+      cursor: pointer;
+      transition: 160ms ease;
+    }
+
+    .segmented button:hover,
+    .play:hover,
+    .toggle:hover {
+      border-color: rgba(0, 229, 255, 0.5);
+      color: var(--text);
+      transform: translateY(-1px);
+    }
+
+    .segmented button.active {
+      border-color: rgba(0, 229, 255, 0.8);
+      background: linear-gradient(135deg, rgba(0, 229, 255, 0.24), rgba(255, 61, 242, 0.12));
+      color: white;
+      box-shadow: 0 0 22px rgba(0, 229, 255, 0.18) inset, 0 0 22px rgba(0, 229, 255, 0.12);
+    }
+
+    .slider-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 14px;
+      align-items: center;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--cyan);
+    }
+
+    .time-readout {
+      min-width: 68px;
+      padding: 6px 8px;
+      border: 1px solid rgba(0, 229, 255, 0.35);
+      border-radius: 7px;
+      background: rgba(0, 229, 255, 0.08);
+      color: var(--cyan);
+      font-size: 18px;
+      font-weight: 900;
+      text-align: center;
+      text-shadow: 0 0 16px rgba(0, 229, 255, 0.55);
+    }
+
+    .play {
+      width: 100%;
+      margin-top: 10px;
+      color: white;
+      font-weight: 800;
+    }
+
+    .toggle {
+      display: flex;
+      width: 100%;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      color: white;
+      font-weight: 800;
+    }
+
+    .toggle::after {
+      content: "On";
+      min-width: 48px;
+      padding: 3px 7px;
+      border-radius: 999px;
+      background: rgba(66, 255, 145, 0.16);
+      color: var(--green);
+      font-size: 10px;
+      text-align: center;
+      text-transform: uppercase;
+      box-shadow: 0 0 16px rgba(66, 255, 145, 0.18);
+    }
+
+    .toggle.off::after {
+      content: "Off";
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--muted);
+      box-shadow: none;
+    }
+
+    .station-label {
+      padding: 4px 7px;
+      border: 1px solid rgba(0, 229, 255, 0.34);
+      border-radius: 6px;
+      background: rgba(7, 10, 23, 0.78);
+      color: #f6f7ff;
+      font-size: 9px;
+      font-weight: 800;
+      line-height: 1;
+      white-space: nowrap;
+      box-shadow: 0 0 18px rgba(0, 229, 255, 0.18), 0 10px 30px rgba(0, 0, 0, 0.28);
+      backdrop-filter: blur(10px);
+      text-shadow: 0 0 12px rgba(0, 229, 255, 0.45);
+    }
+
+    .bars {
+      display: grid;
+      gap: 9px;
+    }
+
+    .bar {
+      display: grid;
+      grid-template-columns: 34px 1fr 54px;
+      gap: 8px;
+      align-items: center;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .track {
+      height: 9px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+
+    .fill {
+      height: 100%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, var(--cyan), var(--pink));
+      box-shadow: 0 0 16px rgba(0, 229, 255, 0.35);
+    }
+
+    .route-list {
+      display: grid;
+      gap: 7px;
+    }
+
+    .route {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      gap: 8px;
+      align-items: center;
+      padding: 8px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.045);
+    }
+
+    .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      box-shadow: 0 0 16px currentColor;
+    }
+
+    .route-name {
+      min-width: 0;
+      color: #eef3ff;
+      font-size: 11px;
+      line-height: 1.3;
+    }
+
+    .route-name small {
+      display: block;
+      margin-top: 3px;
+      color: var(--muted);
+      font-size: 9px;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .route-score {
+      color: white;
+      font-size: 15px;
+      font-weight: 900;
+    }
+
+    .legend {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .legend span {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .insight {
+      color: #dbe4ff;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .insight strong {
+      color: white;
+    }
+
+    @media (max-width: 980px) {
+      body {
+        overflow: auto;
+      }
+
+      .app {
+        grid-template-columns: 1fr;
+        height: auto;
+        min-height: 100vh;
+      }
+
+      .map-stage {
+        height: 68vh;
+        min-height: 560px;
+      }
+
+      .side {
+        height: auto;
+        border-left: 0;
+        border-top: 1px solid rgba(255, 255, 255, 0.12);
+      }
+
+      .hud-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .traffic-panel {
+        bottom: 184px;
+      }
+    }
+
+    @media (max-width: 620px) {
+      .title {
+        top: 20px;
+        left: 18px;
+        right: 18px;
+      }
+
+      .subtitle {
+        font-size: 14px;
+      }
+
+      .hud-strip {
+        left: 16px;
+        right: 16px;
+        bottom: 16px;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+
+      .traffic-panel {
+        left: 16px;
+        right: 16px;
+        bottom: 184px;
+      }
+
+      .stat {
+        min-height: 78px;
+        padding: 12px;
+      }
+
+      .stat span {
+        font-size: 20px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <section class="map-stage" aria-label="Animated Oslo Bysykkel route map">
+      <div id="map"></div>
+      <canvas id="base"></canvas>
+      <canvas id="flows"></canvas>
+      <div class="title">
+        <div class="eyebrow">Jan-Apr 2025 flow lab</div>
+        <h1>Oslo Bysykkel</h1>
+        <div class="subtitle" id="story">Morning commute pressure pulls bikes from residential north/west Oslo into the city center and waterfront.</div>
+      </div>
+      <div class="traffic-panel">
+        <div class="traffic-head">
+          <strong>Traffic distribution by hour</strong>
+          <span id="peakText">Peak 08:00</span>
+        </div>
+        <div class="traffic-bars" id="trafficBars"></div>
+      </div>
+      <div class="hud-strip">
+        <div class="stat">
+          <b>Hourly pressure</b>
+          <span id="tripStat">0</span>
+          <em>CSV hour counts</em>
+        </div>
+        <div class="stat">
+          <b>Dominant pattern</b>
+          <span id="patternStat">Commute</span>
+          <em id="patternHint">north/west to center</em>
+        </div>
+        <div class="stat">
+          <b>Avg duration</b>
+          <span id="durationStat">12.0m</span>
+          <em>workday/weekend mix</em>
+        </div>
+        <div class="stat">
+          <b>Redistribution</b>
+          <span id="truckStat">High</span>
+          <em>station imbalance signal</em>
+        </div>
+      </div>
+    </section>
+
+    <aside class="side">
+      <section class="panel">
+        <h2>Day Type</h2>
+        <div class="segmented" role="group" aria-label="Day type">
+          <button class="active" data-mode="workday">Workday</button>
+          <button data-mode="weekend">Weekend</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Local Hour</h2>
+        <div class="slider-row">
+          <input id="hour" type="range" min="0" max="23" value="8" aria-label="Local hour">
+          <div class="time-readout" id="hourText">08:00</div>
+        </div>
+        <button class="play" id="play">Play day</button>
+      </section>
+
+      <section class="panel">
+        <h2>Map Layers</h2>
+        <button class="toggle" id="labelToggle">Station labels</button>
+      </section>
+
+      <section class="panel">
+        <h2>Week Rhythm</h2>
+        <div class="bars" id="dayBars"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Live Route Mix</h2>
+        <div class="legend">
+          <span><i class="dot" style="color: var(--cyan); background: var(--cyan);"></i>commuter</span>
+          <span><i class="dot" style="color: var(--pink); background: var(--pink);"></i>waterfront</span>
+          <span><i class="dot" style="color: var(--green); background: var(--green);"></i>leisure</span>
+          <span><i class="dot" style="color: var(--orange); background: var(--orange);"></i>balanced</span>
+        </div>
+        <div class="route-list" id="routeList" style="margin-top: 12px;"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Conclusion</h2>
+        <div class="insight" id="insight">
+          <strong>Oslo Bysykkel is mostly a commuter system.</strong> Weekend trips last longer and drift toward Bygdoy, parks, museums, and beaches, but weekday volume dominates the system.
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="hourly_route_counts.js"></script>
+  <script>
+    const routes = [
+      ["Sjosiden 1 ved trappen","Vippetangen vest",59.91014291324254,10.752003700187942,59.903989,10.740627,1243,"waterfront"],
+      ["Vippetangen vest","Sjosiden 1 ved trappen",59.903989,10.740627,59.91014291324254,10.752003700187942,1014,"waterfront"],
+      ["Sukkerbiten","Sjosiden 1 ved trappen",59.905124380703484,10.753763553726515,59.91014291324254,10.752003700187942,882,"waterfront"],
+      ["Jernbanetorget","Vippetangen vest",59.911901,10.749929,59.903989,10.740627,791,"commuter"],
+      ["Frognerstranda","Tjuvholmen",59.9103558,10.7051061,59.909467,10.722509,656,"waterfront"],
+      ["Sjosiden 1 ved trappen","Sukkerbiten",59.91014291324254,10.752003700187942,59.905124380703484,10.753763553726515,654,"waterfront"],
+      ["Kvaernerbyen","Bjorvika",59.904473,10.786167,59.909006,10.75618,622,"commuter"],
+      ["Olaf Ryes plass","Kirkeristen",59.922425,10.758182,59.91300035973293,10.746760585982287,613,"commuter"],
+      ["Tjuvholmen","Frognerstranda",59.909467,10.722509,59.9103558,10.7051061,591,"waterfront"],
+      ["Lakkegata","Vaterlandsparken",59.9172088,10.7622135,59.91351552854147,10.757334670552268,585,"commuter"],
+      ["Dyvekes bru","Bjorvika",59.905323,10.7689579,59.909006,10.75618,563,"commuter"],
+      ["Aker Brygge 3 mot Fergene","Saga Kino",59.91087115068967,10.729828757277915,59.91424026794647,10.732771354719745,559,"balanced"],
+      ["Helga Helgesens plass","Torggata",59.9121109,10.7661939,59.91598309274519,10.75155119076095,557,"commuter"],
+      ["Frognerstranda","Filipstadveien",59.9103558,10.7051061,59.9102277,10.7208788,551,"waterfront"],
+      ["Toyen skole","Jens Bjelkes Gate",59.914943,10.773977,59.91914743024347,10.76412958416006,540,"balanced"],
+      ["Olaf Ryes plass","Torggata",59.922425,10.758182,59.91598309274519,10.75155119076095,526,"commuter"],
+      ["Fred Olsens gate","Vippetangen vest",59.9110506,10.7493737,59.903989,10.740627,511,"waterfront"],
+      ["Norsk Folkemuseum","Maritimt Museum",59.907674,10.686843,59.902942924651484,10.698048967006343,492,"leisure"],
+      ["Bjorvika","Kvaernerbyen",59.909006,10.75618,59.904473,10.786167,489,"commuter"],
+      ["Kirkeristen","Olaf Ryes plass",59.91300035973293,10.746760585982287,59.922425,10.758182,474,"commuter"],
+      ["Jens Bjelkes Gate","The Hub",59.91914743024347,10.76412958416006,59.912522370233745,10.750910185807754,456,"commuter"],
+      ["Botanisk Hage sor","Jens Bjelkes Gate",59.915417698024385,10.76933022142641,59.91914743024347,10.76412958416006,452,"balanced"],
+      ["Kvaernerbyen","Sjosiden 1 ved trappen",59.904473,10.786167,59.91014291324254,10.752003700187942,449,"commuter"],
+      ["Jens Bjelkes Gate","Botanisk Hage sor",59.91914743024347,10.76412958416006,59.915417698024385,10.76933022142641,443,"balanced"],
+      ["Toyen skole","Sommerfrydhagen",59.914943,10.773977,59.911453,10.776072,436,"balanced"],
+      ["Helga Helgesens plass","The Hub",59.9121109,10.7661939,59.912522370233745,10.750910185807754,432,"commuter"],
+      ["Torggata","Olaf Ryes plass",59.91598309274519,10.75155119076095,59.922425,10.758182,427,"commuter"],
+      ["Rostockgata","Kvaernerbyen",59.90691970255054,10.760311802881915,59.904473,10.786167,423,"commuter"],
+      ["Filipstadveien","Frognerstranda",59.9102277,10.7208788,59.9103558,10.7051061,421,"waterfront"],
+      ["Saga Kino","Aker Brygge 3 mot Fergene",59.91424026794647,10.732771354719745,59.91087115068967,10.729828757277915,421,"balanced"],
+      ["Sjosiden 1 ved trappen","Vippetangen ost",59.91014291324254,10.752003700187942,59.903989,10.741077,421,"commuter"],
+      ["Sommerfrydhagen","Toyen skole",59.911453,10.776072,59.914943,10.773977,421,"balanced"],
+      ["Vippetangen vest","Sjosiden 2 ved fontenen",59.903989,10.740627,59.910180852633516,10.751698750995615,419,"waterfront"],
+      ["Kirkeristen","Torggata",59.91300035973293,10.746760585982287,59.91598309274519,10.75155119076095,413,"balanced"],
+      ["Schous plass trikkestopp","Botanisk Hage sor",59.9207284,10.7594857,59.915417698024385,10.76933022142641,402,"balanced"],
+      ["Alexander Kiellands Plass","Torggata",59.92806670615684,10.751202636819613,59.91598309274519,10.75155119076095,400,"commuter"],
+      ["Sukkerbiten","Palehaven",59.905124380703484,10.753763553726515,59.910331,10.75011,400,"waterfront"],
+      ["Palehaven","Sukkerbiten",59.910331,10.75011,59.905124380703484,10.753763553726515,394,"waterfront"],
+      ["Toyen skole","Botanisk Hage sor",59.914943,10.773977,59.915417698024385,10.76933022142641,394,"balanced"],
+      ["Botanisk Hage sor","Schous plass",59.915417698024385,10.76933022142641,59.920335,10.760804,393,"balanced"],
+      ["Jernbanetorget","Sukkerbiten",59.911901,10.749929,59.905124380703484,10.753763553726515,391,"waterfront"],
+      ["Vippetangen vest","Skippergata",59.903989,10.740627,59.9112227,10.7481976,389,"commuter"],
+      ["Saga Kino","Tjuvholmen",59.91424026794647,10.732771354719745,59.909467,10.722509,388,"waterfront"],
+      ["Jens Bjelkes Gate","Vaterlandsparken",59.91914743024347,10.76412958416006,59.91351552854147,10.757334670552268,387,"commuter"],
+      ["Kirkeristen","Helga Helgesens plass",59.91300035973293,10.746760585982287,59.9121109,10.7661939,378,"balanced"],
+      ["Hoff terrasse holdeplass","Skoyen Stasjon",59.92735028853744,10.675358878141424,59.922723981014094,10.67862514536896,375,"commuter"],
+      ["Sommerfrydhagen","Helga Helgesens plass",59.911453,10.776072,59.9121109,10.7661939,372,"balanced"],
+      ["Maritimt Museum","Norsk Folkemuseum",59.902942924651484,10.698048967006343,59.907674,10.686843,369,"leisure"],
+      ["Torggata","Kirkeristen",59.91598309274519,10.75155119076095,59.91300035973293,10.746760585982287,369,"balanced"],
+      ["Jens Bjelkes Gate","Kirkeristen",59.91914743024347,10.76412958416006,59.91300035973293,10.746760585982287,368,"commuter"],
+      ["7. juni-plassen","Frognerstranda",59.91506,10.72951,59.9103558,10.7051061,220,"commuter"],
+      ["Skillebekk","Bjorvika",59.91277,10.71122,59.909006,10.75618,203,"commuter"],
+      ["Maritimt Museum","Huk 2",59.902942924651484,10.698048967006343,59.89945,10.6753,146,"leisure"],
+      ["Norsk Folkemuseum","Huk 2",59.907674,10.686843,59.89945,10.6753,210,"leisure"],
+      ["Huk 1","Filipstadveien",59.8998,10.6729,59.9102277,10.7208788,130,"leisure"]
+    ].map((d, index) => ({
+      id: index,
+      start: d[0],
+      end: d[1],
+      slat: d[2],
+      slon: d[3],
+      elat: d[4],
+      elon: d[5],
+      trips: d[6],
+      type: d[7],
+      phase: Math.random(),
+      hourly: window.OSLO_HOURLY_ROUTE_COUNTS?.[`${d[0]} -> ${d[1]}`] || null
+    }));
+
+    const dayStats = [
+      ["Mon", 173099, 12.2],
+      ["Tue", 183394, 11.7],
+      ["Wed", 188217, 11.7],
+      ["Thu", 179837, 12.0],
+      ["Fri", 171712, 12.5],
+      ["Sat", 120137, 14.6],
+      ["Sun", 96563, 15.5]
+    ];
+
+    const colors = {
+      commuter: "#00e5ff",
+      waterfront: "#ff3df2",
+      leisure: "#42ff91",
+      balanced: "#ffb000"
+    };
+
+    const state = {
+      mode: "workday",
+      hour: 8,
+      playing: false,
+      labels: true,
+      time: 0,
+      width: 0,
+      height: 0,
+      dpr: Math.min(window.devicePixelRatio || 1, 2)
+    };
+
+    const base = document.getElementById("base");
+    const flows = document.getElementById("flows");
+    const bctx = base.getContext("2d");
+    const fctx = flows.getContext("2d");
+    const hour = document.getElementById("hour");
+    const hourText = document.getElementById("hourText");
+    const routeList = document.getElementById("routeList");
+    const trafficBars = document.getElementById("trafficBars");
+    const labelToggle = document.getElementById("labelToggle");
+    let map;
+    let labelLayer;
+
+    const lats = routes.flatMap(r => [r.slat, r.elat]);
+    const lons = routes.flatMap(r => [r.slon, r.elon]);
+    const bounds = {
+      minLat: Math.min(...lats) - 0.004,
+      maxLat: Math.max(...lats) + 0.004,
+      minLon: Math.min(...lons) - 0.01,
+      maxLon: Math.max(...lons) + 0.01
+    };
+
+    function resize() {
+      const rect = base.parentElement.getBoundingClientRect();
+      state.width = Math.max(1, rect.width);
+      state.height = Math.max(1, rect.height);
+      for (const canvas of [base, flows]) {
+        canvas.width = Math.floor(state.width * state.dpr);
+        canvas.height = Math.floor(state.height * state.dpr);
+        canvas.style.width = `${state.width}px`;
+        canvas.style.height = `${state.height}px`;
+        canvas.getContext("2d").setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+      }
+      if (map) map.invalidateSize(false);
+      drawBase();
+    }
+
+    function project(lat, lon) {
+      if (map) {
+        const p = map.latLngToContainerPoint([lat, lon]);
+        return { x: p.x, y: p.y };
+      }
+      const padX = Math.min(110, state.width * 0.11);
+      const padTop = Math.min(170, state.height * 0.2);
+      const padBottom = Math.min(128, state.height * 0.16);
+      const x = padX + ((lon - bounds.minLon) / (bounds.maxLon - bounds.minLon)) * (state.width - padX * 2);
+      const y = padTop + (1 - (lat - bounds.minLat) / (bounds.maxLat - bounds.minLat)) * (state.height - padTop - padBottom);
+      return { x, y };
+    }
+
+    function initMap() {
+      if (!window.L) {
+        drawBase();
+        return;
+      }
+
+      map = L.map("map", {
+        zoomControl: true,
+        attributionControl: true,
+        preferCanvas: true,
+        zoomSnap: 0.25,
+        wheelPxPerZoomLevel: 80
+      });
+
+      L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+        maxZoom: 20,
+        attribution: "&copy; OpenStreetMap contributors &copy; CARTO"
+      }).addTo(map);
+
+      const latLngs = routes.flatMap(route => [[route.slat, route.slon], [route.elat, route.elon]]);
+      map.fitBounds(latLngs, {
+        paddingTopLeft: [72, 110],
+        paddingBottomRight: [430, 120],
+        maxZoom: 13.25
+      });
+
+      buildStationLabels();
+      map.on("move zoom resize moveend zoomend", () => {
+        drawBase();
+      });
+    }
+
+    function curvePoints(route) {
+      const a = project(route.slat, route.slon);
+      const b = project(route.elat, route.elon);
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const bow = Math.min(95, 22 + dist * 0.14) * (route.id % 2 ? 1 : -1);
+      const cx = (a.x + b.x) / 2 - (dy / dist) * bow;
+      const cy = (a.y + b.y) / 2 + (dx / dist) * bow;
+      return { a, b, c: { x: cx, y: cy }, dist };
+    }
+
+    function pointOnQuadratic(a, c, b, t) {
+      const u = 1 - t;
+      return {
+        x: u * u * a.x + 2 * u * t * c.x + t * t * b.x,
+        y: u * u * a.y + 2 * u * t * c.y + t * t * b.y
+      };
+    }
+
+    function drawArrowHead(ctx, from, to, color, size, alpha) {
+      const angle = Math.atan2(to.y - from.y, to.x - from.x);
+      ctx.save();
+      ctx.translate(to.x, to.y);
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.moveTo(size, 0);
+      ctx.lineTo(-size * 0.72, -size * 0.48);
+      ctx.lineTo(-size * 0.44, 0);
+      ctx.lineTo(-size * 0.72, size * 0.48);
+      ctx.closePath();
+      ctx.fillStyle = hexToRgba(color, alpha);
+      ctx.shadowBlur = size * 2.2;
+      ctx.shadowColor = color;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function hourFactor(route) {
+      const h = state.hour;
+      const morning = Math.exp(-Math.pow(h - 8, 2) / 5.4);
+      const afternoon = Math.exp(-Math.pow(h - 16.5, 2) / 7.5);
+      const lunch = Math.exp(-Math.pow(h - 12.5, 2) / 16);
+      const night = h < 5 || h > 22 ? 0.16 : 1;
+
+      if (state.mode === "workday") {
+        if (route.type === "commuter") return (0.26 + morning * 1.9 + afternoon * 1.05 + lunch * 0.32) * night;
+        if (route.type === "waterfront") return (0.32 + morning * 0.9 + afternoon * 0.55 + lunch * 0.72) * night;
+        if (route.type === "leisure") return (0.16 + lunch * 0.58 + afternoon * 0.42) * night;
+        return (0.24 + morning * 0.95 + afternoon * 0.65 + lunch * 0.48) * night;
+      }
+
+      const weekendAfternoon = Math.exp(-Math.pow(h - 14.2, 2) / 13);
+      const evening = Math.exp(-Math.pow(h - 18.5, 2) / 10);
+      if (route.type === "leisure") return (0.24 + weekendAfternoon * 2.1 + evening * 0.55) * night;
+      if (route.type === "waterfront") return (0.28 + weekendAfternoon * 1.45 + evening * 0.75) * night;
+      if (route.type === "commuter") return (0.10 + morning * 0.22 + afternoon * 0.22 + weekendAfternoon * 0.34) * night;
+      return (0.18 + weekendAfternoon * 1.0 + evening * 0.42) * night;
+    }
+
+    function modeFactor(route) {
+      if (state.mode === "workday") {
+        if (route.type === "commuter") return 1.25;
+        if (route.type === "leisure") return 0.52;
+        return 1;
+      }
+      if (route.type === "leisure") return 1.38;
+      if (route.type === "waterfront") return 0.88;
+      if (route.type === "commuter") return 0.35;
+      return 0.62;
+    }
+
+    function scoreAtHour(route, hourValue) {
+      const previousHour = state.hour;
+      state.hour = hourValue;
+      const hourlyTrips = route.hourly ? route.hourly[hourValue] : route.trips * hourFactor(route) / 24;
+      const visualBoost = route.hourly ? 18 : 1;
+      const value = hourlyTrips * visualBoost * modeFactor(route);
+      state.hour = previousHour;
+      return value;
+    }
+
+    function score(route) {
+      return scoreAtHour(route, state.hour);
+    }
+
+    function drawBase() {
+      bctx.clearRect(0, 0, state.width, state.height);
+      drawStations();
+    }
+
+    function drawWaterShape() {
+      const fjord = [
+        [59.899, 10.665], [59.905, 10.697], [59.908, 10.724], [59.904, 10.742],
+        [59.902, 10.759], [59.907, 10.789], [59.900, 10.797], [59.893, 10.755],
+        [59.894, 10.712], [59.895, 10.675]
+      ].map(([lat, lon]) => project(lat, lon));
+      bctx.beginPath();
+      fjord.forEach((p, i) => i ? bctx.lineTo(p.x, p.y) : bctx.moveTo(p.x, p.y));
+      bctx.closePath();
+      bctx.fillStyle = "rgba(0, 120, 190, 0.12)";
+      bctx.fill();
+      bctx.strokeStyle = "rgba(0, 229, 255, 0.18)";
+      bctx.lineWidth = 1;
+      bctx.stroke();
+    }
+
+    function drawDistrictMesh() {
+      bctx.save();
+      bctx.globalAlpha = 0.52;
+      bctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+      bctx.lineWidth = 1;
+      for (let i = 0; i < 14; i++) {
+        const x = 60 + i * (state.width - 120) / 13;
+        bctx.beginPath();
+        bctx.moveTo(x, 0);
+        bctx.bezierCurveTo(x + Math.sin(i) * 28, state.height * 0.25, x - 18, state.height * 0.72, x + 34, state.height);
+        bctx.stroke();
+      }
+      for (let i = 0; i < 10; i++) {
+        const y = 80 + i * (state.height - 170) / 9;
+        bctx.beginPath();
+        bctx.moveTo(0, y);
+        bctx.bezierCurveTo(state.width * 0.24, y - 22, state.width * 0.55, y + 30, state.width, y - 10);
+        bctx.stroke();
+      }
+      bctx.restore();
+    }
+
+    function getStations() {
+      const stationMap = new Map();
+      for (const route of routes) {
+        for (const side of [["start", route.start, route.slat, route.slon], ["end", route.end, route.elat, route.elon]]) {
+          const key = side[1];
+          const current = stationMap.get(key) || { name: key, lat: side[2], lon: side[3], trips: 0, out: 0, in: 0 };
+          current.trips += route.trips;
+          if (side[0] === "start") current.out += route.trips;
+          else current.in += route.trips;
+          stationMap.set(key, current);
+        }
+      }
+      return [...stationMap.values()];
+    }
+
+    function drawStations() {
+      const stations = getStations();
+      for (const station of stations) {
+        const p = project(station.lat, station.lon);
+        const activity = Math.sqrt(station.trips) / 10;
+        const imbalance = station.out - station.in;
+        const color = imbalance > 120 ? "#ff4c6a" : imbalance < -120 ? "#42ff91" : "#7788ff";
+        bctx.beginPath();
+        bctx.arc(p.x, p.y, Math.max(2.5, activity), 0, Math.PI * 2);
+        bctx.fillStyle = color + "66";
+        bctx.shadowBlur = 18;
+        bctx.shadowColor = color;
+        bctx.fill();
+      }
+      bctx.shadowBlur = 0;
+    }
+
+    function buildStationLabels() {
+      if (!map || !window.L) return;
+      if (labelLayer) labelLayer.remove();
+
+      labelLayer = L.layerGroup();
+      getStations()
+        .sort((a, b) => b.trips - a.trips)
+        .slice(0, 36)
+        .forEach(station => {
+          const marker = L.marker([station.lat, station.lon], {
+            interactive: false,
+            icon: L.divIcon({
+              className: "",
+              html: `<div class="station-label">${station.name}</div>`,
+              iconSize: null,
+              iconAnchor: [-8, 16]
+            })
+          });
+          marker.addTo(labelLayer);
+        });
+
+      if (state.labels) labelLayer.addTo(map);
+    }
+
+    function drawFlows() {
+      fctx.clearRect(0, 0, state.width, state.height);
+      fctx.globalCompositeOperation = "lighter";
+      const sorted = routes.map(r => ({ route: r, value: score(r) })).sort((a, b) => a.value - b.value);
+      const max = Math.max(...sorted.map(d => d.value), 1);
+
+      for (const { route, value } of sorted) {
+        const intensity = Math.max(0.04, value / max);
+        const { a, b, c, dist } = curvePoints(route);
+        const color = colors[route.type];
+        fctx.beginPath();
+        fctx.moveTo(a.x, a.y);
+        fctx.quadraticCurveTo(c.x, c.y, b.x, b.y);
+        fctx.lineCap = "round";
+        fctx.lineWidth = 1 + intensity * 7;
+        fctx.strokeStyle = hexToRgba(color, 0.10 + intensity * 0.42);
+        fctx.shadowBlur = 10 + intensity * 26;
+        fctx.shadowColor = color;
+        fctx.stroke();
+
+        const arrowT = intensity > 0.46 ? [0.58, 0.78] : [0.72];
+        for (const t of arrowT) {
+          const p = pointOnQuadratic(a, c, b, t);
+          const prev = pointOnQuadratic(a, c, b, Math.max(0, t - 0.035));
+          drawArrowHead(fctx, prev, p, color, 6 + intensity * 7, 0.34 + intensity * 0.52);
+        }
+
+        const particles = Math.ceil(1 + intensity * 5);
+        for (let i = 0; i < particles; i++) {
+          const speed = 0.065 + intensity * 0.085 + route.trips / 45000;
+          const t = (state.time * speed + route.phase + i / particles) % 1;
+          const p = pointOnQuadratic(a, c, b, t);
+          const tail = pointOnQuadratic(a, c, b, Math.max(0, t - 0.035));
+          fctx.beginPath();
+          fctx.moveTo(tail.x, tail.y);
+          fctx.lineTo(p.x, p.y);
+          fctx.lineWidth = 2 + intensity * 3.4;
+          fctx.strokeStyle = hexToRgba(color, 0.35 + intensity * 0.55);
+          fctx.shadowBlur = 20 + intensity * 20;
+          fctx.stroke();
+
+          fctx.beginPath();
+          fctx.arc(p.x, p.y, 2.2 + intensity * 3.5, 0, Math.PI * 2);
+          fctx.fillStyle = hexToRgba("#ffffff", 0.35);
+          fctx.fill();
+
+          const headFrom = pointOnQuadratic(a, c, b, Math.max(0, t - 0.018));
+          drawArrowHead(fctx, headFrom, p, color, 3.2 + intensity * 3.8, 0.55 + intensity * 0.34);
+        }
+
+        fctx.beginPath();
+        fctx.arc(a.x, a.y, 2.2 + intensity * 2.8, 0, Math.PI * 2);
+        fctx.fillStyle = hexToRgba(color, 0.22 + intensity * 0.28);
+        fctx.shadowBlur = 10 + intensity * 12;
+        fctx.fill();
+
+        fctx.beginPath();
+        fctx.arc(b.x, b.y, 3.6 + intensity * 5.6, 0, Math.PI * 2);
+        fctx.fillStyle = hexToRgba("#ffffff", 0.20 + intensity * 0.34);
+        fctx.shadowBlur = 14 + intensity * 18;
+        fctx.shadowColor = color;
+        fctx.fill();
+
+        if (intensity > 0.48) {
+          const pulse = 0.5 + Math.sin(state.time * 3.2 + route.id) * 0.5;
+          fctx.beginPath();
+          fctx.arc(b.x, b.y, 6 + pulse * 14 * intensity, 0, Math.PI * 2);
+          fctx.lineWidth = 1.2;
+          fctx.strokeStyle = hexToRgba(color, 0.22 + intensity * 0.28);
+          fctx.shadowBlur = 16;
+          fctx.stroke();
+        }
+      }
+      fctx.globalCompositeOperation = "source-over";
+      fctx.shadowBlur = 0;
+    }
+
+    function hexToRgba(hex, alpha) {
+      const value = hex.replace("#", "");
+      const r = parseInt(value.slice(0, 2), 16);
+      const g = parseInt(value.slice(2, 4), 16);
+      const b = parseInt(value.slice(4, 6), 16);
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+
+    function updatePanels() {
+      hourText.textContent = `${String(state.hour).padStart(2, "0")}:00`;
+      const ranked = routes.map(route => ({ route, value: score(route) })).sort((a, b) => b.value - a.value);
+      const modeled = ranked.reduce((sum, d) => sum + d.value, 0);
+      const topType = ranked.slice(0, 12).reduce((acc, d) => {
+        acc[d.route.type] = (acc[d.route.type] || 0) + d.value;
+        return acc;
+      }, {});
+      const dominant = Object.entries(topType).sort((a, b) => b[1] - a[1])[0]?.[0] || "balanced";
+      const duration = state.mode === "weekend"
+        ? 14.6 + Math.max(0, Math.sin((state.hour - 10) / 24 * Math.PI)) * 0.9
+        : 11.7 + (state.hour >= 17 ? 0.8 : state.hour <= 6 ? 0.7 : 0.2);
+
+      document.getElementById("tripStat").textContent = Math.round(modeled).toLocaleString("en-US");
+      document.getElementById("durationStat").textContent = `${duration.toFixed(1)}m`;
+      document.getElementById("patternStat").textContent = labelFor(dominant);
+      document.getElementById("patternHint").textContent = hintFor(dominant);
+      document.getElementById("truckStat").textContent = state.mode === "workday" && state.hour >= 7 && state.hour <= 10 ? "Very high" : state.mode === "weekend" ? "Lower" : "Medium";
+      document.getElementById("story").textContent = storyText(dominant);
+      document.getElementById("insight").innerHTML = insightText(dominant);
+
+      routeList.innerHTML = ranked.slice(0, 7).map(({ route, value }) => `
+        <div class="route">
+          <i class="dot" style="color:${colors[route.type]}; background:${colors[route.type]}"></i>
+          <div class="route-name"><small>From</small>${route.start}<small>To ${route.end}</small></div>
+          <div class="route-score">${Math.round(value)}</div>
+        </div>
+      `).join("");
+      renderTrafficDistribution();
+    }
+
+    function renderTrafficDistribution() {
+      const values = Array.from({ length: 24 }, (_, h) =>
+        routes.reduce((sum, route) => sum + scoreAtHour(route, h), 0)
+      );
+      const max = Math.max(...values, 1);
+      const peakHour = values.indexOf(max);
+      document.getElementById("peakText").textContent = `Peak ${String(peakHour).padStart(2, "0")}:00`;
+      trafficBars.innerHTML = values.map((value, h) => {
+        const height = Math.max(6, (value / max) * 54);
+        const label = h % 3 === 0 ? `<span>${h}</span>` : "";
+        return `<div class="traffic-bar ${h === state.hour ? "active" : ""}" style="height:${height}px" title="${String(h).padStart(2, "0")}:00 ${Math.round(value).toLocaleString("en-US")}">${label}</div>`;
+      }).join("");
+    }
+
+    function labelFor(type) {
+      return ({ commuter: "Commute", waterfront: "Waterfront", leisure: "Leisure", balanced: "Mixed" })[type] || "Mixed";
+    }
+
+    function hintFor(type) {
+      return ({
+        commuter: "north/west to center",
+        waterfront: "fjord-side loops",
+        leisure: "Bygdoy and parks",
+        balanced: "short city hops"
+      })[type] || "short city hops";
+    }
+
+    function storyText(type) {
+      if (type === "leisure") return "Weekend afternoons pull the map west toward Bygdoy, museums, beaches, and longer recreational rides.";
+      if (type === "waterfront") return "The fjord edge lights up with dense back-and-forth trips around Sjosiden, Sukkerbiten, Vippetangen, Frognerstranda, and Tjuvholmen.";
+      if (type === "commuter") return "Workday peaks compress into classic commute corridors, with bikes draining toward the city center and waterfront.";
+      return "Short city hops stitch the network together between Grunerlokka, Toyen, Bjorvika, and the central station area.";
+    }
+
+    function insightText(type) {
+      if (type === "leisure") return "<strong>Weekend rides are longer.</strong> Even when raw volume is lower, the leisure signal gets clearer around Bygdoy, Huk, museums, and waterfront destinations.";
+      if (type === "waterfront") return "<strong>The waterfront behaves like its own machine.</strong> Sjosiden, Vippetangen, Sukkerbiten, Frognerstranda, and Tjuvholmen dominate the strongest repeated routes.";
+      if (type === "commuter") return "<strong>The system is fundamentally commuter-shaped.</strong> Weekday volume is roughly twice weekend volume, and morning flows imply daily redistribution pressure.";
+      return "<strong>Balanced routes keep the network alive between peaks.</strong> These are the short connector hops that make the system useful outside the sharp commute windows.";
+    }
+
+    function renderDayBars() {
+      const max = Math.max(...dayStats.map(d => d[1]));
+      document.getElementById("dayBars").innerHTML = dayStats.map(([day, trips, avg]) => `
+        <div class="bar">
+          <span>${day}</span>
+          <div class="track"><div class="fill" style="width:${trips / max * 100}%"></div></div>
+          <span>${(trips / 1000).toFixed(0)}k / ${avg}m</span>
+        </div>
+      `).join("");
+    }
+
+    document.querySelectorAll("[data-mode]").forEach(button => {
+      button.addEventListener("click", () => {
+        state.mode = button.dataset.mode;
+        document.querySelectorAll("[data-mode]").forEach(b => b.classList.toggle("active", b === button));
+        updatePanels();
+      });
+    });
+
+    hour.addEventListener("input", () => {
+      state.hour = Number(hour.value);
+      updatePanels();
+    });
+
+    document.getElementById("play").addEventListener("click", () => {
+      state.playing = !state.playing;
+      document.getElementById("play").textContent = state.playing ? "Pause" : "Play day";
+    });
+
+    labelToggle.addEventListener("click", () => {
+      state.labels = !state.labels;
+      labelToggle.classList.toggle("off", !state.labels);
+      if (!labelLayer || !map) return;
+      if (state.labels) labelLayer.addTo(map);
+      else labelLayer.remove();
+    });
+
+    let last = performance.now();
+    let hourAccumulator = 0;
+    function tick(now) {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      state.time += dt;
+      if (state.playing) {
+        hourAccumulator += dt;
+        if (hourAccumulator > 0.55) {
+          hourAccumulator = 0;
+          state.hour = (state.hour + 1) % 24;
+          hour.value = state.hour;
+          updatePanels();
+        }
+      }
+      drawFlows();
+      requestAnimationFrame(tick);
+    }
+
+    window.addEventListener("resize", resize);
+    renderDayBars();
+    initMap();
+    resize();
+    updatePanels();
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>
